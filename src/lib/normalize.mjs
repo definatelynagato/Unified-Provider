@@ -1,5 +1,5 @@
 import { SITES } from './config.mjs';
-import { hasUncensored, matchScore, normKey, romajiNorm, seriesTitleFromEp, stripUncensoredTag, tagTitle } from './text.mjs';
+import { hasUncensored, matchScore, normalizeGenresList, normKey, romajiNorm, seriesTitleFromEp, stripUncensoredTag, tagTitle } from './text.mjs';
 
 export function uniqueStrings(list) {
   const seen = new Set();
@@ -80,7 +80,7 @@ export function mergeCatalogGroups(groups, metaIndex = new Map()) {
           cover: covers[0] || null,
           covers,
           uncensored,
-          genres: uniqueStrings([...(it.genres || []), ...(hm?.genres || [])]),
+          genres: normalizeGenresList([...(it.genres || []), ...(hm?.genres || [])], uncensored),
           views: Math.max(it.views || 0, hm?.views || 0),
           refs: [{ source: it.source, url: it.url }]
         };
@@ -94,12 +94,11 @@ export function mergeCatalogGroups(groups, metaIndex = new Map()) {
         if (!rec.year && it.year) rec.year = it.year;
         if (uncensored) rec.uncensored = true;
         if ((it.views || 0) > rec.views) rec.views = it.views;
-        rec.genres = uniqueStrings([...rec.genres, ...(it.genres || [])]);
+        rec.genres = normalizeGenresList([...rec.genres, ...(it.genres || [])], rec.uncensored);
         if (!rec.refs.some((r) => r.source === it.source && r.url === it.url)) {
           rec.refs.push({ source: it.source, url: it.url });
         }
       }
-      if (rec.uncensored && !hasUncensored(rec.genres)) rec.genres.unshift('Uncensored');
     }
   }
   return byKey;
@@ -108,8 +107,7 @@ export function mergeCatalogGroups(groups, metaIndex = new Map()) {
 export function buildCardItem(rec, cfg, overrides = {}) {
   const ov = overrides[rec.id];
   const ordered = sortSources(rec.refs, cfg.sourcePriority, ov?.source);
-  const genres = rec.genres.slice(0, 10);
-  if (rec.uncensored && !hasUncensored(genres)) genres.unshift('Uncensored');
+  const genres = normalizeGenresList(rec.genres, rec.uncensored).slice(0, 10);
 
   const sourceRefs = ordered.map((r) => ({
     source: r.source,

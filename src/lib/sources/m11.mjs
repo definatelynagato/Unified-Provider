@@ -9,6 +9,7 @@ import {
   htmlText,
   matchesQuery,
   metaTag,
+  normalizeGenresList,
   normKey,
   prettyTag,
   seriesTitleFromEp
@@ -20,6 +21,17 @@ const RE_CARD = new RegExp(`<a[^>]+href="(${RE_BASE}/videos/\\d+/[^"?#]+)"[^>]*t
 const RE_TAG = new RegExp(`href="${RE_BASE}/(?:tags|categories)/([^"/]+)/"`, 'gi');
 
 export function createM11Adapter(http) {
+  const uncSet = new Set();
+
+  function markUnc(cards) {
+    for (const c of cards) uncSet.add(c.id);
+    return cards.map((c) => ({ ...c, uncensored: true }));
+  }
+
+  function applyUnc(cards) {
+    return cards.map((c) => (c.uncensored || uncSet.has(c.id) ? { ...c, uncensored: true } : c));
+  }
+
   function parseCards(html, filterQuery = null, uncensoredHint = false) {
     const out = [];
     const seen = new Set();
@@ -35,12 +47,14 @@ export function createM11Adapter(http) {
       const body = m[3] || '';
       const imgM = body.match(/srcset="([^\s,"]+)/i) || body.match(/data-original="([^"]+)"/i) || body.match(/<img[^>]+src="([^"]+)"/i);
       const cover = imgM && !imgM[1].startsWith('data:') ? absUrl(decodeEntities(imgM[1]), BASE) : null;
+      const isUnc = uncensoredHint || uncSet.has(key) || /\buncensored\b/i.test(rawTitle);
+      if (isUnc) uncSet.add(key);
       out.push({
         source: 'm11',
         id: key,
         title,
         cover,
-        uncensored: uncensoredHint || /\buncensored\b/i.test(rawTitle),
+        uncensored: isUnc,
         url
       });
     }
@@ -49,16 +63,18 @@ export function createM11Adapter(http) {
 
   return {
     key: 'm11',
-    home: () => http.get(`${BASE}/latest-updates/`, `${BASE}/`, null, 11000).then((h) => parseCards(h)),
+    hasUnc: (id) => uncSet.has(id),
+    home: () => http.get(`${BASE}/latest-updates/`, `${BASE}/`, null, 11000).then((h) => applyUnc(parseCards(h))),
     search: (query, page = 1) => {
       const q = encodeURIComponent(query);
       const u = page > 1 ? `${BASE}/search/${q}/${page}/` : `${BASE}/search/${q}/`;
-      return http.get(u, `${BASE}/`, null, 11000).then((h) => parseCards(h, query));
+      return http.get(u, `${BASE}/`, null, 11000).then((h) => applyUnc(parseCards(h, query)));
     },
     popular: (page = 1) =>
-      http.get(page > 1 ? `${BASE}/most-populars/${page}/` : `${BASE}/most-populars/`, `${BASE}/`, null, 11000).then((h) => parseCards(h)),
-    uncensored: () =>
-      http.get(`${BASE}/categories/uncensoredable-hentai-d3/`, `${BASE}/`, null, 11000).then((h) => parseCards(h, null, true)),
+      http.get(page > 1 ? `${BASE}/most-populars/${page}/` : `${BASE}/most-populars/`, `${BASE}/`, null, 11000).then((h) => applyUnc(parseCards(h))),
+    uncensored: (page = 1) =>
+      http.get(page > 1 ? `${BASE}/categories/uncensoredable-hentai-d3/${page}/` : `${BASE}/categories/uncensoredable-hentai-d3/`, `${BASE}/`, null, 11000)
+        .then((h) => markUnc(parseCards(h, null, true))),
     async detail(url) {
       const html = await http.get(url, `${BASE}/`, null, 12000, 1);
       const h1M = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
@@ -67,10 +83,10 @@ export function createM11Adapter(http) {
       const cover = metaTag(html, 'og:image');
       const desc = metaTag(html, 'og:description');
 
-      const genres = [], seenG = new Set();
+      const rawGenres = [];
       for (const tm of html.matchAll(RE_TAG)) {
         const g = prettyTag(tm[1].replace(/-d\d+$|-vids$/i, ''));
-        if (g && !seenG.has(g.toLowerCase())) { seenG.add(g.toLowerCase()); genres.push(g); }
+        if (g) rawGenres.push(g);
       }
 
       const n = epNumFromText(url, 1);
@@ -88,13 +104,14 @@ export function createM11Adapter(http) {
       }
       eps.sort((a, b) => a.number - b.number);
 
+      const isUnc = uncSet.has(normKey(title)) || hasUncensored(rawGenres) || /\buncensored\b/i.test(rawTitle);
       return {
         title,
         cover,
         description: desc,
-        genres,
+        genres: normalizeGenresList(rawGenres, isUnc),
         studios: [],
-        uncensored: hasUncensored(genres) || /\buncensored\b/i.test(rawTitle),
+        uncensored: isUnc,
         episodes: eps
       };
     },
@@ -125,6 +142,7 @@ export function createM11Adapter(http) {
         });
       }
       return out;
-    }
+    },
+    resetCache() { uncSet.clear(); }
   };
 }

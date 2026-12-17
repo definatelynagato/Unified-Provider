@@ -6,38 +6,48 @@ import {
   epNumFromText,
   hasUncensored,
   htmlText,
-  matchesQuery,
   metaTag,
+  normalizeGenresList,
   normKey,
   prettyTag
 } from '../text.mjs';
 
 const BASE = SITES.m10.baseUrl;
-const RE_CARD = /<a[^>]+href="(\/anime\/[^"?#]+)"[^>]*>([\s\S]*?)<\/a>/gi;
 const RE_WATCH = /href="(\/watch\/[^"?#]+)"/gi;
 const RE_GENRE = /href="\/genre\/([^"?#]+)"/gi;
 
 export function createM10Adapter(http) {
-  function parseCards(html, filterQuery = null, uncensoredHint = false) {
+  const uncSet = new Set();
+
+  function mapApiItems(body, uncensoredHint = false) {
+    let items = [];
+    try {
+      const parsed = JSON.parse(body || '{}');
+      items = parsed.items || parsed.results || (Array.isArray(parsed) ? parsed : []);
+    } catch {
+      return [];
+    }
     const out = [];
     const seen = new Set();
-    for (const m of html.matchAll(RE_CARD)) {
-      const url = absUrl(m[1], BASE);
-      if (seen.has(url)) continue;
-      const body = m[2] || '';
-      const altM = body.match(/alt="([^"]+)"/i);
-      const imgM = body.match(/<img[^>]+src="([^"]+)"/i);
-      const rawTitle = altM ? decodeEntities(altM[1]) : htmlText(body);
-      const title = cleanTitle(rawTitle);
-      if (!title || (filterQuery && !matchesQuery(title, filterQuery))) continue;
-      seen.add(url);
+    for (const it of items) {
+      const rawTitle = cleanTitle(it.title || it.slug || '');
+      const href = it.href || (it.slug ? `/anime/${it.slug}` : '');
+      if (!rawTitle || !href) continue;
+      const key = normKey(rawTitle);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+
+      const isUnc = uncensoredHint || uncSet.has(key) || /\buncensored\b/i.test(rawTitle);
+      if (isUnc) uncSet.add(key);
+      const yrM = String(it.yearLabel || it.subtitle || '').match(/\b(19\d\d|20\d\d)\b/);
       out.push({
         source: 'm10',
-        id: normKey(title),
-        title,
-        cover: imgM ? absUrl(decodeEntities(imgM[1]), BASE) : null,
-        uncensored: uncensoredHint || /\buncensored\b/i.test(title),
-        url
+        id: key,
+        title: rawTitle,
+        year: yrM ? yrM[1] : null,
+        cover: absUrl(it.posterPath || it.thumbnailPath || '', BASE) || null,
+        uncensored: isUnc,
+        url: absUrl(href, BASE)
       });
     }
     return out;
@@ -45,28 +55,19 @@ export function createM10Adapter(http) {
 
   return {
     key: 'm10',
-    home: () => http.get(`${BASE}/`, `${BASE}/`, null, 11000).then((h) => parseCards(h)),
-    async search(query) {
-      const [hHome, hUnc] = await Promise.all([
-        http.get(`${BASE}/`, `${BASE}/`, null, 10000).catch(() => ''),
-        http.get(`${BASE}/genre/uncensored`, `${BASE}/`, null, 10000).catch(() => '')
-      ]);
-      const combined = [
-        ...parseCards(hHome, query),
-        ...parseCards(hUnc, query, true)
-      ];
-      const out = [];
-      const seen = new Set();
-      for (const c of combined) {
-        if (seen.has(c.id)) continue;
-        seen.add(c.id);
-        out.push(c);
-      }
-      return out;
-    },
-    popular: () => http.get(`${BASE}/genre/hentai`, `${BASE}/`, null, 11000).then((h) => parseCards(h)),
-    uncensored: () =>
-      http.get(`${BASE}/genre/uncensored`, `${BASE}/`, null, 11000).then((h) => parseCards(h, null, true)),
+    hasUnc: (id) => uncSet.has(id),
+    home: () =>
+      http.get(`${BASE}/api/home-videos?sort=latest&page=1`, `${BASE}/`, null, 11000)
+        .then((h) => mapApiItems(h, false)),
+    search: (query, page = 1) =>
+      http.get(`${BASE}/api/discover?q=${encodeURIComponent(query)}&limit=36&page=${page}`, `${BASE}/`, null, 11000)
+        .then((h) => mapApiItems(h, false)),
+    popular: (page = 1) =>
+      http.get(`${BASE}/api/home-videos?sort=popular&page=${page}`, `${BASE}/`, null, 11000)
+        .then((h) => mapApiItems(h, false)),
+    uncensored: (page = 1) =>
+      http.get(`${BASE}/api/discover?genre=uncensored&limit=24&page=${page}`, `${BASE}/`, null, 11000)
+        .then((h) => mapApiItems(h, true)),
     async detail(url) {
       const html = await http.get(url, `${BASE}/`, null, 12000, 1);
       const h1M = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
@@ -75,11 +76,8 @@ export function createM10Adapter(http) {
       const cover = coverM ? absUrl(coverM[0], BASE) : metaTag(html, 'og:image');
       const desc = metaTag(html, 'og:description');
 
-      const genres = [], seenG = new Set();
-      for (const gm of html.matchAll(RE_GENRE)) {
-        const g = prettyTag(gm[1]);
-        if (g && !seenG.has(g.toLowerCase())) { seenG.add(g.toLowerCase()); genres.push(g); }
-      }
+      const rawGenres = [];
+      for (const gm of html.matchAll(RE_GENRE)) rawGenres.push(prettyTag(gm[1]));
 
       const eps = [];
       const seenEp = new Set();
@@ -92,13 +90,14 @@ export function createM10Adapter(http) {
       }
       eps.sort((a, b) => a.number - b.number);
 
+      const isUnc = uncSet.has(normKey(title)) || hasUncensored(rawGenres) || /\buncensored\b/i.test(title);
       return {
         title,
         cover,
         description: desc,
-        genres,
+        genres: normalizeGenresList(rawGenres, isUnc),
         studios: [],
-        uncensored: hasUncensored(genres) || /\buncensored\b/i.test(title),
+        uncensored: isUnc,
         episodes: eps
       };
     },
@@ -121,6 +120,7 @@ export function createM10Adapter(http) {
         };
       });
       return out.sort((a, b) => parseInt(b.quality, 10) - parseInt(a.quality, 10));
-    }
+    },
+    resetCache() { uncSet.clear(); }
   };
 }

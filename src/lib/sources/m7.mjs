@@ -10,6 +10,17 @@ const RE_GENRE = new RegExp(`href="${RE_BASE}/(?:genre|tag)/[^"]+"[^>]*>([\\s\\S
 const RE_CENS = new RegExp(`href="${RE_BASE}/censorship/([^"/?#]+)"`, 'i');
 
 export function createM7Adapter(http) {
+  const uncSet = new Set();
+
+  function markUnc(cards) {
+    for (const c of cards) uncSet.add(c.id);
+    return cards.map((c) => ({ ...c, uncensored: true }));
+  }
+
+  function applyUnc(cards) {
+    return cards.map((c) => (c.uncensored || uncSet.has(c.id) ? { ...c, uncensored: true } : c));
+  }
+
   function parseCards(html) {
     const out = [];
     const seen = new Set();
@@ -22,21 +33,30 @@ export function createM7Adapter(http) {
       const title = cleanTitle(tM ? tM[1] : '');
       if (!title) continue;
       seen.add(url);
+      const id = normKey(title);
       const imgM = m[2].match(/<img[^>]+src="([^"]+)"/i);
-      out.push({ source: 'm7', id: normKey(title), title, cover: imgM ? absUrl(imgM[1], BASE) : null, url });
+      out.push({
+        source: 'm7',
+        id,
+        title,
+        cover: imgM ? absUrl(imgM[1], BASE) : null,
+        uncensored: uncSet.has(id) || /\buncensored\b/i.test(title),
+        url
+      });
     }
     return out;
   }
 
   return {
     key: 'm7',
-    home: () => http.get(`${BASE}/`, `${BASE}/`, null, 15000).then(parseCards),
+    hasUnc: (id) => uncSet.has(id),
+    home: () => http.get(`${BASE}/`, `${BASE}/`, null, 15000).then((h) => applyUnc(parseCards(h))),
     search: (query, page = 1) =>
       http.get(`${BASE}/anime?q=${encodeURIComponent(query)}&page=${page}`, `${BASE}/`, null, 15000)
-        .then((h) => parseCards(h).filter((c) => matchesQuery(c.title, query))),
-    popular: (page = 1) => http.get(`${BASE}/anime?s=vtt-d&page=${page}`, `${BASE}/`, null, 12000).then(parseCards),
-    uncensored: () => http.get(`${BASE}/anime?q=censorship%3Aunc&s=vtt-d`, `${BASE}/`, null, 12000)
-      .then((h) => parseCards(h).map((c) => ({ ...c, uncensored: true }))),
+        .then((h) => applyUnc(parseCards(h).filter((c) => matchesQuery(c.title, query)))),
+    popular: (page = 1) => http.get(`${BASE}/anime?s=vtt-d&page=${page}`, `${BASE}/`, null, 12000).then((h) => applyUnc(parseCards(h))),
+    uncensored: (page = 1) => http.get(`${BASE}/anime?q=censorship%3Aunc&s=vtt-d&page=${page}`, `${BASE}/`, null, 12000)
+      .then((h) => markUnc(parseCards(h))),
     async detail(url) {
       const html = await http.get(url.replace(/\/\d+\/?$/, ''), `${BASE}/`, null, 15000, 1);
       const h1M = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);

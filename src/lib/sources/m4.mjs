@@ -11,6 +11,17 @@ const RE_GENRE = new RegExp(`href="${RE_BASE}/genre/[^"]+"\\s+rel="tag"[^>]*>([^
 const RE_FB = new RegExp(`https?://${escRe(HOSTS.m4Fb)}/[^\\s"'<>\\\\]+\\.(?:mp4|m3u8)[^\\s"'<>\\\\]*`, 'i');
 
 export function createM4Adapter(http) {
+  const uncSet = new Set();
+
+  function markUnc(cards) {
+    for (const c of cards) uncSet.add(c.id);
+    return cards.map((c) => ({ ...c, uncensored: true }));
+  }
+
+  function applyUnc(cards) {
+    return cards.map((c) => (c.uncensored || uncSet.has(c.id) ? { ...c, uncensored: true } : c));
+  }
+
   function parseCards(html, filterQuery = null) {
     const out = [];
     const seen = new Set();
@@ -27,12 +38,14 @@ export function createM4Adapter(http) {
       if (seen.has(key)) continue;
       seen.add(key);
       const imgM = art.match(/<img[^>]+src="([^"]+)"/i);
+      const isUnc = /\/genre\/uncensored\//i.test(art) || /\buncensored\b/i.test(rawTitle) || uncSet.has(key);
+      if (isUnc) uncSet.add(key);
       out.push({
         source: 'm4',
         id: key,
         title,
         cover: imgM ? imgM[1] : null,
-        uncensored: /\/genre\/uncensored\//i.test(art) || /\buncensored\b/i.test(rawTitle),
+        uncensored: isUnc,
         url: linkM[1]
       });
     }
@@ -41,17 +54,20 @@ export function createM4Adapter(http) {
 
   return {
     key: 'm4',
-    home: () => http.get(`${BASE}/`, `${BASE}/`, null, 10000).then((h) => parseCards(h)),
+    hasUnc: (id) => uncSet.has(id),
+    home: () => http.get(`${BASE}/`, `${BASE}/`, null, 10000).then((h) => applyUnc(parseCards(h))),
     popular: (page = 1) => {
       const path = page > 1 ? `/tvshows/page/${page}/` : '/tvshows/';
-      return http.get(`${BASE}${path}`, `${BASE}/`, null, 10000).then((h) => parseCards(h));
+      return http.get(`${BASE}${path}`, `${BASE}/`, null, 10000).then((h) => applyUnc(parseCards(h)));
     },
     search: (query, page = 1) => {
       const path = page > 1 ? `/page/${page}/?s=${encodeURIComponent(query)}` : `/?s=${encodeURIComponent(query)}`;
-      return http.get(`${BASE}${path}`, `${BASE}/`, null, 10000).then((h) => parseCards(h, query));
+      return http.get(`${BASE}${path}`, `${BASE}/`, null, 10000).then((h) => applyUnc(parseCards(h, query)));
     },
-    uncensored: () => http.get(`${BASE}/genre/uncensored/`, `${BASE}/`, null, 10000)
-      .then((h) => parseCards(h).map((c) => ({ ...c, uncensored: true }))),
+    uncensored: (page = 1) => {
+      const path = page > 1 ? `/genre/uncensored/page/${page}/` : '/genre/uncensored/';
+      return http.get(`${BASE}${path}`, `${BASE}/`, null, 10000).then((h) => markUnc(parseCards(h)));
+    },
     async detail(url) {
       const html = await http.get(url, `${BASE}/`, null, 10000, 1);
       const title = seriesTitleFromEp(metaTag(html, 'og:title') || '');

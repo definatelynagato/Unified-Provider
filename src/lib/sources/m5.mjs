@@ -9,15 +9,23 @@ const RE_CDN = escRe(CDN);
 const RE_VTT = new RegExp(`(?:${RE_CDN})?(uploads/videos/[^"'\\s<>\\\\]+\\.vtt)`, 'gi');
 const RE_MP4 = new RegExp(`${RE_CDN}uploads/videos/[0-9a-f-]+/[^"'\\s<>]+\\.mp4`, 'gi');
 
+function asAltList(raw) {
+  if (Array.isArray(raw)) return raw.filter((x) => typeof x === 'string' && x.trim());
+  if (typeof raw === 'string' && raw.trim()) return raw.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+  return [];
+}
+
 function mapSeriesList(body) {
-  const j = JSON.parse(body || '{}');
+  let j = {};
+  try { j = JSON.parse(body || '{}'); } catch { return []; }
   return (j?.data?.items || []).filter((it) => it?.slug).map((it) => {
     const genres = (it.categories || []).map((c) => c?.name).filter(Boolean);
+    const alts = asAltList(it.alternativeNames);
     return {
       source: 'm5',
       id: it.slug,
       title: it.name || it.slug,
-      englishTitle: it.alternativeNames?.[0] || null,
+      englishTitle: alts[0] || null,
       year: it.year ? String(it.year) : null,
       cover: it.image ? `${CDN}${it.image}` : null,
       genres,
@@ -39,20 +47,22 @@ export function createM5Adapter(http) {
 
   async function search(query, page = 1, skipFilter = false) {
     const body = await http.get(`${API}/search?q=${encodeURIComponent(query)}&page=${page}`, `${BASE}/`, apiHdr, 9000);
-    const res = JSON.parse(body || '{}')?.data?.results || {};
+    let res = {};
+    try { res = JSON.parse(body || '{}')?.data?.results || {}; } catch { return []; }
     const out = [];
     const seen = new Set();
 
     for (const s of res.series || []) {
       if (!s?.slug || seen.has(s.slug)) continue;
       seen.add(s.slug);
-      const hay = `${s.name || ''} ${(s.alternativeNames || []).join(' ')}`;
+      const alts = asAltList(s.alternativeNames);
+      const hay = `${s.name || ''} ${alts.join(' ')}`;
       if (!skipFilter && !hay.toLowerCase().includes(query.toLowerCase().split(' ')[0])) continue;
       out.push({
         source: 'm5',
         id: s.slug,
         title: s.name || s.slug,
-        englishTitle: s.alternativeNames?.[0] || null,
+        englishTitle: alts[0] || null,
         cover: s.image ? `${CDN}${s.image}` : null,
         uncensored: /\buncensored\b/i.test(hay) || /<mark>uncensored<\/mark>/i.test(JSON.stringify(s.highlights || '')),
         url: `${BASE}/hentai/${s.slug}`
@@ -106,10 +116,11 @@ export function createM5Adapter(http) {
 
     const genres = (d.categories || []).map((c) => c?.name).filter(Boolean);
     const studios = (d.studios || []).map((s) => s?.name).filter(Boolean);
+    const alts = asAltList(d.alternativeNames);
     return {
       title: d.name || slug,
-      englishTitle: d.alternativeNames?.[0] || null,
-      synonyms: Array.isArray(d.alternativeNames) ? d.alternativeNames : [],
+      englishTitle: alts[0] || null,
+      synonyms: alts,
       cover: d.image ? `${CDN}${d.image}` : null,
       description: d.description || null,
       status: mapStatus(d.status),
@@ -125,7 +136,7 @@ export function createM5Adapter(http) {
     key: 'm5',
     home: () => http.get(`${API}/series?page=1`, `${BASE}/`, apiHdr, 10000).then(mapSeriesList),
     popular: (page = 1) => http.get(`${API}/series?page=${page}&sort=popular`, `${BASE}/`, apiHdr, 10000).then(mapSeriesList),
-    uncensored: () => search('uncensored', 1, true).then((list) => list.map((c) => ({ ...c, uncensored: true }))),
+    uncensored: (page = 1) => search('uncensored', page, true).then((list) => list.map((c) => ({ ...c, uncensored: true }))),
     search: (q, page = 1) => search(q, page, false),
     detail,
     async video(epUrl) {

@@ -8,6 +8,7 @@ import {
   htmlText,
   matchesQuery,
   metaTag,
+  normalizeGenresList,
   normKey,
   prettyTag,
   seriesTitleFromEp
@@ -21,26 +22,44 @@ const RE_TAG = /href="\/tags\/([^"?#]+)"/gi;
 const RE_BRAND = /href="\/brands\/([^"?#]+)"/gi;
 
 export function createM9Adapter(http) {
+  const uncSet = new Set();
+
+  function markUnc(cards) {
+    for (const c of cards) uncSet.add(c.id);
+    return cards.map((c) => ({ ...c, uncensored: true }));
+  }
+
+  function applyUnc(cards) {
+    return cards.map((c) => (c.uncensored || uncSet.has(c.id) ? { ...c, uncensored: true } : c));
+  }
+
   function parseCards(html, filterQuery = null) {
+    const ldTitles = new Map();
+    for (const lm of html.matchAll(/"url"\s*:\s*"(https?:\/\/[^"]+\/videos\/[^"]+)"\s*,\s*"name"\s*:\s*"([^"]+)"/gi)) {
+      try { ldTitles.set(lm[1], JSON.parse(`"${lm[2]}"`)); } catch { ldTitles.set(lm[1], decodeEntities(lm[2])); }
+    }
+
     const byUrl = new Map();
     for (const m of html.matchAll(RE_ANCHOR)) {
       const url = absUrl(m[1], BASE);
       const inner = m[2] || '';
       let entry = byUrl.get(url);
       if (!entry) {
-        entry = { url, cover: null, rawTitle: '' };
+        entry = { url, cover: null, rawTitle: ldTitles.get(url) || '', badgeUnc: false };
         byUrl.set(url, entry);
       }
+      if (/\buncensored\b/i.test(inner)) entry.badgeUnc = true;
       if (!entry.cover) {
         const imgM = inner.match(/<img[^>]+src="([^"]+)"/i) || inner.match(/srcSet="([^\s,"]+\.(?:webp|jpg|jpeg|png))/i);
         if (imgM) entry.cover = absUrl(decodeEntities(imgM[1]), BASE);
       }
       if (!entry.rawTitle) {
-        const txt = htmlText(inner);
-        if (txt && txt.length > 2 && !/^\d+:\d+$/.test(txt)) entry.rawTitle = txt;
-        else {
-          const altM = inner.match(/alt="([^"]+)"/i);
-          if (altM) entry.rawTitle = decodeEntities(altM[1]);
+        const altM = inner.match(/alt="([^"]+)"/i);
+        if (altM && altM[1].length > 2) {
+          entry.rawTitle = decodeEntities(altM[1]).replace(/\s+(?:cover|poster|thumbnail)$/i, '');
+        } else {
+          const txt = htmlText(inner).replace(/^(?:(?:Uncensored|Censored|HD|4K|FHD|SUB|DUB)\s+|\d{1,3}:\d{2}(?::\d{2})?\s+)+/gi, '').trim();
+          if (txt && txt.length > 2 && !/^\d{1,3}:\d{2}(?::\d{2})?$/.test(txt)) entry.rawTitle = txt;
         }
       }
     }
@@ -48,17 +67,22 @@ export function createM9Adapter(http) {
     const out = [];
     const seenKeys = new Set();
     for (const entry of byUrl.values()) {
-      const title = seriesTitleFromEp((entry.rawTitle || prettyTag(entry.url.split('/').pop() || '')).replace(/^\d{1,2}:\d{2}\s+/, ''));
+      const cleanedRaw = (entry.rawTitle || prettyTag(entry.url.split('/').pop() || ''))
+        .replace(/^(?:(?:Uncensored|Censored|HD|4K|FHD|SUB|DUB)\s+|\d{1,3}:\d{2}(?::\d{2})?\s+)+/gi, '')
+        .trim();
+      const title = seriesTitleFromEp(cleanedRaw);
       if (!title || (filterQuery && !matchesQuery(title, filterQuery))) continue;
       const key = normKey(title);
       if (!key || seenKeys.has(key)) continue;
       seenKeys.add(key);
+      const isUnc = entry.badgeUnc || uncSet.has(key) || /\buncensored\b/i.test(cleanedRaw);
+      if (isUnc) uncSet.add(key);
       out.push({
         source: 'm9',
         id: key,
         title,
         cover: entry.cover,
-        uncensored: /\buncensored\b/i.test(entry.rawTitle || ''),
+        uncensored: isUnc,
         url: entry.url
       });
     }
@@ -67,16 +91,18 @@ export function createM9Adapter(http) {
 
   return {
     key: 'm9',
-    home: () => http.get(`${BASE}/videos`, `${BASE}/`, null, 11000).then((h) => parseCards(h)),
+    hasUnc: (id) => uncSet.has(id),
+    home: () => http.get(`${BASE}/videos`, `${BASE}/`, null, 11000).then((h) => applyUnc(parseCards(h))),
     search: (query, page = 1) => {
       const q = encodeURIComponent(query);
       const u = page > 1 ? `${BASE}/search?q=${q}&page=${page}` : `${BASE}/search?q=${q}`;
-      return http.get(u, `${BASE}/`, null, 10000).then((h) => parseCards(h, query));
+      return http.get(u, `${BASE}/`, null, 10000).then((h) => applyUnc(parseCards(h, query)));
     },
     popular: (page = 1) =>
-      http.get(page > 1 ? `${BASE}/videos?page=${page}` : `${BASE}/videos`, `${BASE}/`, null, 11000).then((h) => parseCards(h)),
-    uncensored: () =>
-      http.get(`${BASE}/uncensored`, `${BASE}/`, null, 11000).then((h) => parseCards(h).map((c) => ({ ...c, uncensored: true }))),
+      http.get(page > 1 ? `${BASE}/videos?page=${page}` : `${BASE}/videos`, `${BASE}/`, null, 11000).then((h) => applyUnc(parseCards(h))),
+    uncensored: (page = 1) =>
+      http.get(page > 1 ? `${BASE}/uncensored?page=${page}` : `${BASE}/uncensored`, `${BASE}/`, null, 11000)
+        .then((h) => markUnc(parseCards(h))),
     async detail(url) {
       const html = await http.get(url, `${BASE}/`, null, 12000, 1);
       const h1M = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
@@ -84,11 +110,8 @@ export function createM9Adapter(http) {
       const cover = metaTag(html, 'og:image');
       const desc = metaTag(html, 'og:description');
 
-      const genres = [], seenG = new Set();
-      for (const tm of html.matchAll(RE_TAG)) {
-        const g = prettyTag(tm[1]);
-        if (g && !seenG.has(g.toLowerCase())) { seenG.add(g.toLowerCase()); genres.push(g); }
-      }
+      const rawGenres = [];
+      for (const tm of html.matchAll(RE_TAG)) rawGenres.push(prettyTag(tm[1]));
       const studios = [], seenS = new Set();
       for (const bm of html.matchAll(RE_BRAND)) {
         const s = prettyTag(bm[1]);
@@ -97,34 +120,33 @@ export function createM9Adapter(http) {
 
       const eps = [];
       const seenEp = new Set();
-      const addEp = (epUrl, label) => {
+      const addEp = (epUrl) => {
         const abs = absUrl(epUrl, BASE);
         if (seenEp.has(abs)) return;
         seenEp.add(abs);
         const num = epNumFromText(abs.replace(/\/$/, ''), eps.length + 1);
-        eps.push({ number: num, title: `Episode ${num}`, url: abs, _label: label });
+        eps.push({ number: num, title: `Episode ${num}`, url: abs });
       };
-      addEp(url, title);
+      addEp(url);
 
       const serM = html.match(RE_SERIES);
       if (serM) {
         try {
           const sHtml = await http.get(absUrl(serM[1], BASE), url, null, 10000);
-          for (const em of sHtml.matchAll(RE_ANCHOR)) {
-            addEp(em[1], htmlText(em[2] || ''));
-          }
+          for (const em of sHtml.matchAll(RE_ANCHOR)) addEp(em[1]);
         } catch {}
       }
       eps.sort((a, b) => a.number - b.number);
 
+      const isUnc = uncSet.has(normKey(title)) || hasUncensored(rawGenres) || /\buncensored\b/i.test(title) || /\/uncensored/i.test(html);
       return {
         title,
         cover,
         description: desc,
-        genres,
+        genres: normalizeGenresList(rawGenres, isUnc),
         studios,
-        uncensored: hasUncensored(genres) || /\buncensored\b/i.test(title) || /\/uncensored/i.test(html),
-        episodes: eps.map(({ _label, ...e }) => e)
+        uncensored: isUnc,
+        episodes: eps
       };
     },
     async video(epUrl) {
@@ -153,6 +175,7 @@ export function createM9Adapter(http) {
         };
       });
       return streams.sort((a, b) => (a.container === 'hls' ? -1 : 1) - (b.container === 'hls' ? -1 : 1));
-    }
+    },
+    resetCache() { uncSet.clear(); }
   };
 }

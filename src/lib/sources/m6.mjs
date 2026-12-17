@@ -14,6 +14,16 @@ export function createM6Adapter(http) {
   let homeCache = null;
   let exploreCache = null;
   let exploreInflight = null;
+  const uncSet = new Set();
+
+  function markUnc(cards) {
+    for (const c of cards) uncSet.add(c.id);
+    return cards.map((c) => ({ ...c, uncensored: true }));
+  }
+
+  function applyUnc(cards) {
+    return cards.map((c) => (c.uncensored || uncSet.has(c.id) ? { ...c, uncensored: true } : c));
+  }
 
   function parseCards(html) {
     const out = [];
@@ -27,7 +37,14 @@ export function createM6Adapter(http) {
       if (!title || seen.has(key)) continue;
       seen.add(key);
       const imgM = block.match(/<img[^>]+src="([^"]+)"/i);
-      out.push({ source: 'm6', id: key, title, cover: imgM ? absUrl(imgM[1], BASE) : null, url: epUrl });
+      out.push({
+        source: 'm6',
+        id: key,
+        title,
+        cover: imgM ? absUrl(imgM[1], BASE) : null,
+        uncensored: uncSet.has(key) || /\buncensored\b/i.test(title),
+        url: epUrl
+      });
     }
     return out;
   }
@@ -53,17 +70,27 @@ export function createM6Adapter(http) {
 
   return {
     key: 'm6',
-    getCachedExplore: () => exploreCache || homeCache || [],
+    hasUnc: (id) => uncSet.has(id),
+    getCachedExplore: () => applyUnc(exploreCache || homeCache || []),
     async home() {
       const cards = parseCards(await http.get(`${BASE}/`, `${BASE}/`, null, 10000));
       if (cards.length) homeCache = cards;
-      return cards;
+      return applyUnc(cards);
+    },
+    async popular(page = 1) {
+      const cards = await ensureExplore();
+      const start = (page - 1) * 24;
+      return applyUnc(cards.slice(start, start + 24));
+    },
+    async uncensored(page = 1) {
+      const u = page > 1 ? `${BASE}/genre/uncensored?page=${page}` : `${BASE}/genre/uncensored`;
+      return http.get(u, `${BASE}/`, null, 10000).then((h) => markUnc(parseCards(h)));
     },
     async search(query, page = 1) {
       const cards = await ensureExplore();
       const hits = cards.filter((c) => matchesQuery(c.title, query));
       const start = (page - 1) * 24;
-      return hits.slice(start, start + 24);
+      return applyUnc(hits.slice(start, start + 24));
     },
     async detail(url) {
       const html = await http.get(url, `${BASE}/`, null, 10000, 1);
@@ -94,7 +121,9 @@ export function createM6Adapter(http) {
         const g = cleanTitle(gm[1]);
         if (g && !seenG.has(g.toLowerCase())) { seenG.add(g.toLowerCase()); genres.push(g); }
       }
-      return { title, cover, description: desc, genres, studios: [], uncensored: hasUncensored(genres) || /\buncensored\b/i.test(title), episodes: eps };
+      const isUnc = uncSet.has(normKey(title)) || hasUncensored(genres) || /\buncensored\b/i.test(title);
+      if (isUnc && !seenG.has('uncensored')) genres.unshift('Uncensored');
+      return { title, cover, description: desc, genres, studios: [], uncensored: isUnc, episodes: eps };
     },
     async video(epUrl) {
       const html = await http.get(epUrl.replace(/\/watch\//i, '/embed/'), `${BASE}/`, null, 10000, 1);

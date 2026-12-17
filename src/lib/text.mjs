@@ -67,8 +67,36 @@ export function tagTitle(title, uncensored) {
   return `${t} [Uncensored]`;
 }
 
+export function isUncensoredTag(g) {
+  return /^uncensored\w*$/i.test(String(g || '').trim()) || /\buncensored\b/i.test(String(g || ''));
+}
+
 export function hasUncensored(genres = []) {
-  return genres.some((g) => /\buncensored\b/i.test(String(g)));
+  return genres.some((g) => isUncensoredTag(g));
+}
+
+export function normalizeGenresList(genres = [], forceUnc = false) {
+  const seen = new Set();
+  const out = [];
+  let hasUnc = Boolean(forceUnc);
+  for (const raw of genres || []) {
+    const g = String(raw || '').trim();
+    if (!g) continue;
+    if (isUncensoredTag(g)) {
+      hasUnc = true;
+      continue;
+    }
+    const low = g.toLowerCase();
+    if (hasUnc && low === 'censored') continue;
+    if (!seen.has(low)) {
+      seen.add(low);
+      out.push(g);
+    }
+  }
+  if (hasUnc) {
+    return ['Uncensored', ...out.filter((g) => g.toLowerCase() !== 'censored')];
+  }
+  return out;
 }
 
 export function prettyTag(s) {

@@ -114,7 +114,7 @@ export default function createUnifiedExtension({ fetchImpl } = {}) {
       return {
         id: 'unified-repo',
         name: 'Unified Repo',
-        version: '1.1.0',
+        version: '1.1.1',
         sourcesCount: SOURCE_KEYS.length,
         origins: collectOrigins(),
         labels: Object.fromEntries(Object.entries(CHANNEL_MAP).map(([k, v]) => [k, v.name])),

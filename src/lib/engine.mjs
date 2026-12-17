@@ -14,6 +14,7 @@ import { createAdapters } from './sources/index.mjs';
 import {
   fuzzyTitleScore,
   hasUncensored,
+  normalizeGenresList,
   normKey,
   parseSearchQuery,
   romajiNorm,
@@ -165,17 +166,19 @@ export class HentaiScraper {
     const latestJobs = keys.map((k) => run(k, () => this.adapters.byKey[k].home()));
     const popKeys = ['m1', 'm3', 'm2', 'm7', 'm8', 'm5', 'm9', 'm10', 'm11', 'm12', 'm13'];
     const popJobs = popKeys.map((k) => run(k, () => this.adapters.byKey[k].popular(1)));
-    const uncKeys = ['m1', 'm3', 'm4', 'm2', 'm7', 'm8', 'm5', 'm9', 'm10', 'm11', 'm12', 'm13'];
-    const uncJobs = uncKeys.map((k) => run(k, () => k === 'm3'
-      ? this.adapters.byKey.m3.popular(1, true)
-      : this.adapters.byKey[k].uncensored()));
+    const uncKeys = ['m1', 'm3', 'm4', 'm2', 'm6', 'm7', 'm8', 'm5', 'm9', 'm10', 'm11', 'm12', 'm13'];
+    const uncJobs = uncKeys.map((k) => run(k, () => {
+      if (k === 'm3') return this.adapters.byKey.m3.popular(1, true);
+      const ad = this.adapters.byKey[k];
+      return ad.uncensored ? ad.uncensored(1) : Promise.resolve([]);
+    }));
 
     const settled = await settleFast([
       ...latestJobs,
       ...popJobs,
       ...uncJobs,
       this.adapters.byKey.m3.loadCatalog()
-    ], 3500, 1200);
+    ], 5000, 2200);
     const val = (i) => (settled[i]?.ok && Array.isArray(settled[i].value) ? settled[i].value : []);
 
     const latestByKey = Object.fromEntries(keys.map((k, i) => [k, val(i)]));
@@ -187,7 +190,9 @@ export class HentaiScraper {
 
     const metaIdx = this.adapters.byKey.m3.getMetaIndex();
     const byAll = mergeCatalogGroups([...latestGroups, ...popGroups, ...uncGroups], metaIdx);
+    this._propagateUnc(byAll);
     const byLatest = mergeCatalogGroups(latestGroups, metaIdx);
+    this._propagateUnc(byLatest);
 
     // Parallel quick cover enrichment for at most 4 coverless entries without blocking slow searches
     const coverless = [...byAll.values()].filter((r) => !r.cover).slice(0, 4);
@@ -266,13 +271,19 @@ export class HentaiScraper {
 
     if (isUnc) {
       if (p === 1) return (await this._buildHomeBundle()).uncensored;
-      const popKeys = this._enabled(['m1', 'm3', 'm2', 'm7', 'm8', 'm5', 'm4', 'm9', 'm10', 'm11', 'm12', 'm13']);
+      const popKeys = this._enabled(['m1', 'm3', 'm2', 'm7', 'm8', 'm5', 'm4', 'm6', 'm9', 'm10', 'm11', 'm12', 'm13']);
       const res = await settleFast(
-        popKeys.map((k) => (k === 'm3' ? this.adapters.byKey.m3.popular(p, true) : this.adapters.byKey[k].popular(p))),
+        popKeys.map((k) => {
+          if (k === 'm3') return this.adapters.byKey.m3.popular(p, true);
+          const ad = this.adapters.byKey[k];
+          if (ad.uncensored) return ad.uncensored(p).then((list) => (list || []).map((c) => ({ ...c, uncensored: true })));
+          return ad.popular ? ad.popular(p) : Promise.resolve([]);
+        }),
         10500
       );
       const groups = res.filter((r) => r?.ok && r.value?.length).map((r) => r.value);
       const byKey = mergeCatalogGroups(groups, this.adapters.byKey.m3.getMetaIndex());
+      this._propagateUnc(byKey);
       return this._mixList(groups, byKey, true, 30);
     }
     if (is4k) {
@@ -330,10 +341,28 @@ export class HentaiScraper {
     return scored.slice(0, limit).map(({ _sim, ...rest }) => rest);
   }
 
+  _propagateUnc(byKey) {
+    if (!byKey?.size) return;
+    for (const rec of byKey.values()) {
+      if (rec.uncensored) {
+        rec.genres = normalizeGenresList(rec.genres, true);
+        continue;
+      }
+      const isUnc = this.adapters.list.some((ad) => ad.hasUnc?.(rec.id))
+        || hasUncensored(rec.genres)
+        || /\buncensored\b/i.test(rec.title || '');
+      if (isUnc) {
+        rec.uncensored = true;
+        rec.genres = normalizeGenresList(rec.genres, true);
+      }
+    }
+  }
+
   _fuzzyLocalHits(query) {
     if (!query || query.length < 3) return [];
     const pools = [
       this.adapters.byKey.m3.getCachedCatalog(),
+      this.adapters.byKey.m12?.getCachedCatalog?.() || [],
       this.adapters.byKey.m6.getCachedExplore(),
       ...(this.homeCache?.sections?.map((s) => s.items) || [])
     ];
@@ -377,6 +406,7 @@ export class HentaiScraper {
       keys.map((k) => {
         const ad = this.adapters.byKey[k];
         if (!effQ) {
+          if (parsed.wantUnc && ad.uncensored) return ad.uncensored(p);
           if (ad.popular) return ad.popular(p, parsed.wantUnc);
           return p === 1 && ad.home ? ad.home() : ad.search('', p);
         }
@@ -393,6 +423,7 @@ export class HentaiScraper {
     if (parsed.genres.length && !parsed.sites.length) {
       const localPool = [
         ...this.adapters.byKey.m3.getCachedCatalog(),
+        ...(this.adapters.byKey.m12?.getCachedCatalog?.() || []),
         ...((this.homeCache?.sections || []).flatMap((s) => s.items || []))
       ];
       const gHits = localPool.filter((it) => {
@@ -405,8 +436,16 @@ export class HentaiScraper {
       if (gHits.length) lists.push(gHits);
     }
 
-    await settleFast([this.adapters.byKey.m3.loadCatalog()], 2500);
+    if (parsed.wantUnc && !this.homeCache) {
+      await settleFast(
+        this._enabled().map((k) => this.adapters.byKey[k].uncensored?.(1) || Promise.resolve([])),
+        3500
+      );
+    } else {
+      await settleFast([this.adapters.byKey.m3.loadCatalog()], 2000);
+    }
     const byKey = mergeCatalogGroups(lists, this.adapters.byKey.m3.getMetaIndex());
+    this._propagateUnc(byKey);
     const effGenres = parsed.genres.filter((g) => {
       for (const rec of byKey.values()) {
         if ((rec.genres || []).some((rg) => rg.toLowerCase().includes(g.toLowerCase()))) return true;
@@ -586,8 +625,8 @@ export class HentaiScraper {
       const ym = description.match(/\b(199\d|20[0-2]\d)\b/);
       if (ym) year = ym[1];
     }
-    if (anyUnc && !hasUncensored(genres)) genres.unshift('Uncensored');
-    if (anyUnc) genres = genres.filter((g) => !/^censored$/i.test(g));
+    if (this.adapters.list.some((ad) => ad.hasUnc?.(idKey))) anyUnc = true;
+    genres = normalizeGenresList(genres, anyUnc);
 
     const activeSource = reqSource || this.overrides[idKey]?.source || allRefs[0]?.source || null;
     const episodes = [...epMap.values()].sort((a, b) => a.number - b.number).map((ep) => {

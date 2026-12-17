@@ -59,8 +59,9 @@ export function createM2Adapter(http) {
     home: () => http.get(`${BASE}/`, `${BASE}/`, null, 12000).then((h) => parseCards(h)),
     search: (q, page = 1) => http.get(`${BASE}/search?search=${encodeURIComponent(q)}&page=${page}`, `${BASE}/`, null, 12000).then((h) => parseCards(h, q)),
     popular: (page = 1) => http.get(`${BASE}/search?order=view-count&page=${page}`, `${BASE}/`, null, 12000).then((h) => parseCards(h)),
-    uncensored: () => http.get(`${BASE}/search?order=view-count&tags%5B0%5D=uncensored`, `${BASE}/`, null, 12000)
-      .then((h) => parseCards(h).map((c) => ({ ...c, uncensored: true }))),
+    uncensored: (page = 1) =>
+      http.get(`${BASE}/search?order=view-count&tags%5B0%5D=uncensored&page=${page}`, `${BASE}/`, null, 12000)
+        .then((h) => parseCards(h).map((c) => ({ ...c, uncensored: true }))),
     async detail(url) {
       const html = await http.get(url, `${BASE}/`, null, 12000, 1);
       const title = seriesTitleFromEp(metaTag(html, 'og:title') || '');

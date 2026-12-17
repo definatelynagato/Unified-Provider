@@ -9,6 +9,7 @@ import {
   htmlText,
   matchesQuery,
   metaTag,
+  normalizeGenresList,
   normKey,
   prettyTag,
   seriesTitleFromEp
@@ -20,6 +21,17 @@ const RE_CARD = new RegExp(`<a[^>]+href="(?:${RE_BASE})?(/video/(\\d+)/[^"?#]+)"
 const RE_GENRE = /href="\/videos\/([a-z0-9-]+)"/gi;
 
 export function createM13Adapter(http) {
+  const uncSet = new Set();
+
+  function markUnc(cards) {
+    for (const c of cards) uncSet.add(c.id);
+    return cards.map((c) => ({ ...c, uncensored: true }));
+  }
+
+  function applyUnc(cards) {
+    return cards.map((c) => (c.uncensored || uncSet.has(c.id) ? { ...c, uncensored: true } : c));
+  }
+
   function parseCards(html, filterQuery = null, uncensoredHint = false) {
     const out = [];
     const seen = new Set();
@@ -35,12 +47,14 @@ export function createM13Adapter(http) {
       seen.add(key);
 
       const imgM = body.match(/<img[^>]+src="([^"]+)"/i) || body.match(/data-original="([^"]+)"/i);
+      const isUnc = uncensoredHint || uncSet.has(key) || /\buncensored\b/i.test(rawTitle);
+      if (isUnc) uncSet.add(key);
       out.push({
         source: 'm13',
         id: key,
         title,
         cover: imgM ? absUrl(decodeEntities(imgM[1]), BASE) : null,
-        uncensored: uncensoredHint || /\buncensored\b/i.test(rawTitle),
+        uncensored: isUnc,
         url
       });
     }
@@ -49,16 +63,18 @@ export function createM13Adapter(http) {
 
   return {
     key: 'm13',
-    home: () => http.get(`${BASE}/videos?o=mr`, `${BASE}/`, null, 11000).then((h) => parseCards(h)),
+    hasUnc: (id) => uncSet.has(id),
+    home: () => http.get(`${BASE}/videos?o=mr`, `${BASE}/`, null, 11000).then((h) => applyUnc(parseCards(h))),
     search: (query, page = 1) => {
       const q = encodeURIComponent(query);
       const u = `${BASE}/search?search_type=videos&search_query=${q}&page=${page}`;
-      return http.get(u, `${BASE}/`, null, 11000).then((h) => parseCards(h, query));
+      return http.get(u, `${BASE}/`, null, 11000).then((h) => applyUnc(parseCards(h, query)));
     },
     popular: (page = 1) =>
-      http.get(`${BASE}/videos?o=mv&page=${page}`, `${BASE}/`, null, 11000).then((h) => parseCards(h)),
-    uncensored: () =>
-      http.get(`${BASE}/videos/uncensored-hentai`, `${BASE}/`, null, 11000).then((h) => parseCards(h, null, true)),
+      http.get(`${BASE}/videos?o=mv&page=${page}`, `${BASE}/`, null, 11000).then((h) => applyUnc(parseCards(h))),
+    uncensored: (page = 1) =>
+      http.get(page > 1 ? `${BASE}/videos/uncensored-hentai?page=${page}` : `${BASE}/videos/uncensored-hentai`, `${BASE}/`, null, 11000)
+        .then((h) => markUnc(parseCards(h, null, true))),
     async detail(url) {
       const html = await http.get(url, `${BASE}/`, null, 12000, 1);
       const h1M = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
@@ -67,11 +83,8 @@ export function createM13Adapter(http) {
       const cover = metaTag(html, 'og:image');
       const desc = metaTag(html, 'og:description');
 
-      const genres = [], seenG = new Set();
-      for (const gm of html.matchAll(RE_GENRE)) {
-        const g = prettyTag(gm[1]);
-        if (g && !seenG.has(g.toLowerCase())) { seenG.add(g.toLowerCase()); genres.push(g); }
-      }
+      const rawGenres = [];
+      for (const gm of html.matchAll(RE_GENRE)) rawGenres.push(prettyTag(gm[1]));
 
       const n = epNumFromText(url, 1);
       const eps = [{ number: n, title: `Episode ${n}`, url }];
@@ -92,13 +105,14 @@ export function createM13Adapter(http) {
       }
       eps.sort((a, b) => a.number - b.number);
 
+      const isUnc = uncSet.has(normKey(title)) || hasUncensored(rawGenres) || /\buncensored\b/i.test(rawTitle);
       return {
         title,
         cover,
         description: desc,
-        genres,
+        genres: normalizeGenresList(rawGenres, isUnc),
         studios: [],
-        uncensored: hasUncensored(genres) || /\buncensored\b/i.test(rawTitle),
+        uncensored: isUnc,
         episodes: eps
       };
     },
@@ -129,6 +143,7 @@ export function createM13Adapter(http) {
         };
       });
       return out.sort((a, b) => parseInt(b.quality, 10) - parseInt(a.quality, 10));
-    }
+    },
+    resetCache() { uncSet.clear(); }
   };
 }
