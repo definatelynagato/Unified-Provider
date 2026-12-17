@@ -1,0 +1,17 @@
+﻿{
+  "id": "unified-repo",
+  "name": "Unified Repo",
+  "description": "All 8 mirrors bundled into one fast extension pack for LustWave.",
+  "version": "1.0.0",
+  "author": "@sudo_solo",
+  "packages": [
+    {
+      "id": "unified-repo",
+      "name": "Unified Repo",
+      "subtitle": "8 Mirrors · 4K, Uncensored, 1080p & 720p",
+      "version": "1.0.0",
+      "sourcesCount": 8,
+      "entry": "https://raw.githubusercontent.com/definatelynagato/Unified-Provider/main/dist/unified.mjs"
+    }
+  ]
+}

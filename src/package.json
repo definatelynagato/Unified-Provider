@@ -1,0 +1,8 @@
+{
+  "name": "lastgooners-scraper",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/scraper.test.mjs"
+  }
+}

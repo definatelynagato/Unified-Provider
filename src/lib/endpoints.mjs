@@ -1,0 +1,29 @@
+const VAULT_KEY = 'f01a0a343556fd7860fcc3e6';
+const VAULT_B64 =
+  'HRJCCEQEQBYJThdbV0YNQxReBw4GEV8UK1lDE18TEwURGRdUBxdSbURcRFlBWxFCFkMLTh8OQ0RSXBtFEhZSWVsSG09BXlcUXEsTD1EMVhYJF3hfFBZYShYCRE9BUQRFA2VDDRJbEVxHQUVFXEsYUEVEFAYCXktbCVUTHBxDXgcRD04UCAVaXRQKRC4KQRdZFBACQxxDUVVAUGBECkYNGl5EEhMQCUoZDlFfCF0UHUBFF0gaRAkDGgxLRA0CXgAUXBJ8CEITXEYTARcaRAZWS1NlFA9BCUdeEkRBEgpOHFxWW0FXDwlWVVceDwxBTkkUCwUTW0tDXVVeUBcMRCleSkRfFENWEUkUBFFCBGUTXxYJF11CEhREAhkfDgYNRwRAA0JCBB4CXFkRSBkUC1IVAk0SCAIOVkcMRH1YE0IOQRQFFxkUBAVEXWNCCkFZEQ1CEkBCWx9OW1FdQVRfCQdSWVgeBQwOERgaRF0GQwoaEVpSWFAUXEZ6UURCCRFDBEcaRFJQElU0QVgRDxdeEhBHSwwfSQsCWwoYC19UQ01NEVkLFw9NRApWVVMSXEEuWhdECUIRWRJNEVZSRlBjFAgVAhRYEhcTQF8ZSVhUD0QAWlZBWkYYCAFDGktNSkELXBZCFRILGhIMAnxcRkEUXEZaQUVABwAGUARCRBwTDAEiV1oRDxdeEhBHSwwfSRBSHQhPFUBQAlUCUkAdRVxVEhFFXUUSSkEOByNURAoTBlQXWlAdXFtQCUYbGlsFJxMKEV8UDkRFEUNbHBtSRVxAVEpfXVhEBxUGQRZTSFNeDB8AQ10cQwQZBQtZTFNeEkFPEQgDJVRfQwpDW0BHRUYMSUtUXFgeDgYNRwRAA0JCBB4CXFkcFxkUC1J/V0VERFlBWwBYElFYDlMEUlodVlpbREgVSERfHhowRgNQD0hUEhJbaBZcRUVXD0pETERVBw5BH0dbH0NBAFMEUFVHG0VfBRBCSlNDRE9BWwRYD11ET0QXERgRXVBYEgVeV1VVBw1NUApbRBwTCVUPR1VFUEdFA0pUV1sSSkELQBFEA1FcT10OVhYfF1RYA0lfFk5JHEFPEQ1XDl8fDF8EERgRU1xaAwNWS1seBQwOEUkUDlVfFVEIUUZcRhtYAxAVFBRACRUBXwpBDF9TT14ERxYfF11TCBBWUVtRCwJNWgoUShJWBUYIVxpaW1NZRDlKRQ==';
+
+function fromB64(str) {
+  if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(str, 'base64'));
+  const bin = atob(str);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function xorDecode(b64, key) {
+  const bytes = fromB64(b64);
+  const kBytes = new TextEncoder().encode(key);
+  const out = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) out[i] = bytes[i] ^ kBytes[i % kBytes.length];
+  return JSON.parse(new TextDecoder().decode(out));
+}
+
+const VAULT = xorDecode(VAULT_B64, VAULT_KEY);
+
+export const SITE_ENDPOINTS = VAULT.sites || {};
+export const HOSTS = VAULT.hosts || {};
+export const ALLOWED_PROXY_SUFFIXES = HOSTS.proxySuffixes || [];
+
+export function escRe(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
