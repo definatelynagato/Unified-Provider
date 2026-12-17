@@ -160,12 +160,12 @@ export class HentaiScraper {
 
     const enabled = new Set(this._enabled());
     const run = (key, fn) => (enabled.has(key) ? fn() : Promise.resolve([]));
-    const keys = ['m1', 'm3', 'm4', 'm2', 'm6', 'm7', 'm8', 'm5'];
+    const keys = ['m1', 'm3', 'm4', 'm2', 'm6', 'm7', 'm8', 'm5', 'm9', 'm10', 'm11', 'm12', 'm13'];
 
     const latestJobs = keys.map((k) => run(k, () => this.adapters.byKey[k].home()));
-    const popKeys = ['m1', 'm3', 'm2', 'm7', 'm8', 'm5'];
+    const popKeys = ['m1', 'm3', 'm2', 'm7', 'm8', 'm5', 'm9', 'm10', 'm11', 'm12', 'm13'];
     const popJobs = popKeys.map((k) => run(k, () => this.adapters.byKey[k].popular(1)));
-    const uncKeys = ['m1', 'm3', 'm4', 'm2', 'm7', 'm8', 'm5'];
+    const uncKeys = ['m1', 'm3', 'm4', 'm2', 'm7', 'm8', 'm5', 'm9', 'm10', 'm11', 'm12', 'm13'];
     const uncJobs = uncKeys.map((k) => run(k, () => k === 'm3'
       ? this.adapters.byKey.m3.popular(1, true)
       : this.adapters.byKey[k].uncensored()));
@@ -231,10 +231,10 @@ export class HentaiScraper {
     }
 
     const sections = [
-      ...(mixed.length ? [{ id: 'recommended', title: 'Recommended (Mixed All 8)', items: mixed }] : []),
-      ...(uncensored.length ? [{ id: 'uncensored', title: 'Uncensored Recommendations (All 8)', items: uncensored }] : []),
+      ...(mixed.length ? [{ id: 'recommended', title: 'Recommended (Mixed All 13)', items: mixed }] : []),
+      ...(uncensored.length ? [{ id: 'uncensored', title: 'Uncensored Recommendations (All 13)', items: uncensored }] : []),
       ...(top4k.length ? [{ id: 'top4k', title: '4K Ultra HD Picks', items: top4k }] : []),
-      ...(latest.length ? [{ id: 'latest', title: 'Latest Releases (All 8)', items: latest }] : []),
+      ...(latest.length ? [{ id: 'latest', title: 'Latest Releases (All 13)', items: latest }] : []),
       ...Object.entries(bySite).map(([k, items]) => ({ id: k, title: SITES[k].name, items }))
     ];
 
@@ -266,7 +266,7 @@ export class HentaiScraper {
 
     if (isUnc) {
       if (p === 1) return (await this._buildHomeBundle()).uncensored;
-      const popKeys = this._enabled(['m1', 'm3', 'm2', 'm7', 'm8', 'm5', 'm4']);
+      const popKeys = this._enabled(['m1', 'm3', 'm2', 'm7', 'm8', 'm5', 'm4', 'm9', 'm10', 'm11', 'm12', 'm13']);
       const res = await settleFast(
         popKeys.map((k) => (k === 'm3' ? this.adapters.byKey.m3.popular(p, true) : this.adapters.byKey[k].popular(p))),
         10500
@@ -288,7 +288,7 @@ export class HentaiScraper {
     }
     if (p === 1) return (await this._buildHomeBundle()).mixed;
 
-    const popKeys = this._enabled(['m1', 'm3', 'm2', 'm7', 'm8', 'm5', 'm4']);
+    const popKeys = this._enabled(['m1', 'm3', 'm2', 'm7', 'm8', 'm5', 'm4', 'm9', 'm10', 'm11', 'm12', 'm13']);
     const res = await settleFast(popKeys.map((k) => this.adapters.byKey[k].popular(p)), 8500);
     const groups = res.filter((r) => r?.ok && r.value?.length).map((r) => r.value);
     const byKey = mergeCatalogGroups(groups, this.adapters.byKey.m3.getMetaIndex());

@@ -11,7 +11,12 @@ export const SITES = {
   m5: { key: 'm5', name: SITE_ENDPOINTS.m5?.name ?? 'Mirror 5', baseUrl: SITE_ENDPOINTS.m5?.baseUrl ?? '', maxQuality: '1080p', tier: 1 },
   m6:      { key: 'm6',      name: SITE_ENDPOINTS.m6?.name ?? 'Mirror 6',      baseUrl: SITE_ENDPOINTS.m6?.baseUrl ?? '',      maxQuality: '720p',  tier: 2 },
   m7:       { key: 'm7',       name: SITE_ENDPOINTS.m7?.name ?? 'Mirror 7',       baseUrl: SITE_ENDPOINTS.m7?.baseUrl ?? '',       maxQuality: '720p',  tier: 2 },
-  m8:       { key: 'm8',       name: SITE_ENDPOINTS.m8?.name ?? 'Mirror 8',       baseUrl: SITE_ENDPOINTS.m8?.baseUrl ?? '',       maxQuality: '720p',  tier: 1 }
+  m8:       { key: 'm8',       name: SITE_ENDPOINTS.m8?.name ?? 'Mirror 8',       baseUrl: SITE_ENDPOINTS.m8?.baseUrl ?? '',       maxQuality: '720p',  tier: 1 },
+  m9:       { key: 'm9',       name: SITE_ENDPOINTS.m9?.name ?? 'Mirror 9',       baseUrl: SITE_ENDPOINTS.m9?.baseUrl ?? '',       maxQuality: '1080p', tier: 1 },
+  m10:      { key: 'm10',      name: SITE_ENDPOINTS.m10?.name ?? 'Mirror 10',     baseUrl: SITE_ENDPOINTS.m10?.baseUrl ?? '',      maxQuality: '1080p', tier: 1 },
+  m11:      { key: 'm11',      name: SITE_ENDPOINTS.m11?.name ?? 'Mirror 11',     baseUrl: SITE_ENDPOINTS.m11?.baseUrl ?? '',      maxQuality: '1080p', tier: 2 },
+  m12:      { key: 'm12',      name: SITE_ENDPOINTS.m12?.name ?? 'Mirror 12',     baseUrl: SITE_ENDPOINTS.m12?.baseUrl ?? '',      maxQuality: '1080p', tier: 2 },
+  m13:      { key: 'm13',      name: SITE_ENDPOINTS.m13?.name ?? 'Mirror 13',     baseUrl: SITE_ENDPOINTS.m13?.baseUrl ?? '',      maxQuality: '720p',  tier: 1 }
 };
 
 export const SOURCE_KEYS = Object.keys(SITES);

@@ -1,7 +1,7 @@
 import { createScraper, SITES, SOURCE_KEYS } from './scraper.mjs';
 import { SITE_ENDPOINTS } from './lib/endpoints.mjs';
 
-const DIRECT_VIDEO_SITES = new Set(['m2', 'm4', 'm5', 'm7', 'm8']);
+const DIRECT_VIDEO_SITES = new Set(['m2', 'm4', 'm5', 'm7', 'm8', 'm9', 'm10', 'm13']);
 
 const CHANNEL_MAP = {
   m1: { code: 'm1', name: 'Mirror 1', shelf: 'Collection 1' },
@@ -11,7 +11,12 @@ const CHANNEL_MAP = {
   m5: { code: 'm5', name: 'Mirror 5', shelf: 'Collection 5' },
   m6: { code: 'm6', name: 'Mirror 6', shelf: 'Collection 6' },
   m7: { code: 'm7', name: 'Mirror 7', shelf: 'Collection 7' },
-  m8: { code: 'm8', name: 'Mirror 8', shelf: 'Collection 8' }
+  m8: { code: 'm8', name: 'Mirror 8', shelf: 'Collection 8' },
+  m9: { code: 'm9', name: 'Mirror 9', shelf: 'Collection 9' },
+  m10: { code: 'm10', name: 'Mirror 10', shelf: 'Collection 10' },
+  m11: { code: 'm11', name: 'Mirror 11', shelf: 'Collection 11' },
+  m12: { code: 'm12', name: 'Mirror 12', shelf: 'Collection 12' },
+  m13: { code: 'm13', name: 'Mirror 13', shelf: 'Collection 13' }
 };
 
 const toAliasCode = (k) => CHANNEL_MAP[k]?.code || k;
@@ -109,7 +114,7 @@ export default function createUnifiedExtension({ fetchImpl } = {}) {
       return {
         id: 'unified-repo',
         name: 'Unified Repo',
-        version: '1.0.0',
+        version: '1.1.0',
         sourcesCount: SOURCE_KEYS.length,
         origins: collectOrigins(),
         labels: Object.fromEntries(Object.entries(CHANNEL_MAP).map(([k, v]) => [k, v.name])),

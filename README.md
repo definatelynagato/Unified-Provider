@@ -1,6 +1,6 @@
 ﻿# Unified-Provider (Unified Repo)
 
-Standalone 8-mirror provider package for **LustWave**, indexed in **[LustWave-Sources](https://github.com/definatelynagato/LustWave-Sources)**.
+Standalone 13-mirror provider package for **LustWave**, indexed in **[LustWave-Sources](https://github.com/definatelynagato/LustWave-Sources)**.
 
 ## Install in LustWave
 Open **LustWave → Store** and install **Unified Repo** from the registry, or paste:
